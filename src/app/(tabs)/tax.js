@@ -1,0 +1,33 @@
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { View } from 'react-native';
+import { Btn, H, H3, Line, M, Pick, Row, Screen, T, tone, useTheme } from '../../components/ui';
+import { f0, krn, qt, today } from '../../lib/format';
+import { saveFile } from '../../lib/platform';
+import { D, E, S, change, nameOf, taxOf, thisYear, useStore } from '../../lib/store';
+import { WHY } from '../../lib/words';
+
+export default function Tax() {
+  useStore(); const c = useTheme(), now = thisYear(), ys = [...new Set([now, ...S.trades.map(t => +E.taxDay(t).slice(0, 4))])].sort((a, b) => b - a), [pick, setPick] = useState(0), [msg, setMsg] = useState('');
+  const def = +today().slice(5, 7) < 7 ? now - 1 : now, y = ys.includes(pick) ? pick : ys.includes(def) ? def : ys[0], r = taxOf(y), prog = y === now, why = {}; r.review.forEach(x => { why[x.why] = (why[x.why] || 0) + 1; });
+  const waiting = !D.sample && D.loading, bad = r.review.length || r.noPrice.length, base = r.crypto.net + r.incomeSum;
+  const out = f => async () => { if (D.sample) return setMsg('This is the example. Add your own trades first.'); try { const [name, text, extra = ''] = f(); setMsg(`${await saveFile(name, text)} ${extra}`.trim()); } catch (e) { setMsg(e.message); } };
+  const ks = () => { const k = E.kryptosekken(S.trades, y); if (!k.n) throw new Error(`No crypto movements in ${y}.`); return [`kryptosekken-${y}.csv`, k.csv, `${k.n} rows.${k.left.length ? ` ${k.left.length} movements with several coins at once were left out. Add them by hand: ${[...new Set(k.left.map(t => E.taxDay(t) + ' ' + t.key))].slice(0, 6).join(', ')}.` : ''}`]; };
+  const sales = () => [`samlet-sales-${y}.csv`, E.sheet(['Sold (Norway)', 'Coin or share', 'What', 'Amount', 'Received NOK', 'Cost NOK', 'Gain or loss NOK', 'Bought', 'Where', 'Method', 'Needs check'], [...r.disposals.map(d => [d, S.order]), ...r.shares.map(d => [d, 'fifo'])].map(([d, o]) => [d.at, nameOf(d.key), d.note, d.qty, d.proceeds, d.cost, d.gain, d.bought.join(' '), d.src, o, d.open ? 'yes' : '']))];
+  const inc = () => [`samlet-rewards-${y}.csv`, E.sheet(['Day', 'Coin', 'Amount', 'Value NOK', 'Where'], r.income.map(d => [d.day, nameOf(d.key), d.qty, d.value, d.src]))];
+  const hold = () => [`samlet-holdings-${y + 1}-01-01.csv`, E.sheet(['Name', 'Kind', 'Amount', 'Price NOK', 'Value NOK', 'Cost NOK'], r.holdings.map(h => [nameOf(h.key), h.cls === 'stock' ? 'Share' : 'Crypto', h.qty, h.price ?? '', h.value ?? '', h.cost]))];
+  const sold = (l, n) => <>{l.slice(-n).reverse().map((d, i) => <Line key={i} warn={d.open} title={`${nameOf(d.key)}, ${qt(d.qty)}`} note={`${d.day}, ${d.note.toLowerCase()}. Got ${krn(d.proceeds)}, cost ${krn(d.cost)}${d.bought.length ? `, bought ${d.bought.length > 2 ? `${d.bought.length} times from ${d.bought[0]}` : d.bought.join(' and ')}` : ''}`} value={(d.gain > 0 ? '+' : '') + krn(d.gain)} color={tone(c, d.gain)} />)}{l.length > n ? <M>Newest {n} of {l.length}. The file has them all.</M> : null}</>;
+  return (
+    <Screen>
+      <Row style={{ justifyContent: 'space-between' }}><H style={{ flex: 1 }}>Norwegian tax</H><Pick value={y} onChange={x => { setPick(x); setMsg(''); }} options={ys.map(x => [x, String(x)])} style={{ width: 120 }} /></Row>
+      <View style={{ backgroundColor: c.soft, borderRadius: 16, padding: 16, gap: 8 }}><T bold>{D.sample ? 'Example with invented prices' : waiting ? 'Fetching prices…' : bad ? 'Not ready to use yet' : prog ? `${y} so far` : 'Nothing left to answer'}</T>
+        {Object.entries(why).map(([k, n]) => <T key={k}>{WHY[k]}: {n}</T>)}{r.noPrice.length && !waiting ? <T>No price on 1 January for {r.noPrice.slice(0, 8).join(', ')}.</T> : null}{prog && !D.sample ? <M>The year is not over, so holdings use the latest price.</M> : null}
+        {r.review.length ? <Btn primary title="Go through these" onPress={() => router.navigate({ pathname: '/trades', params: { kind: 'ask', n: Date.now() } })} /> : null}</View>
+      <View style={{ gap: 6 }}><H3>Crypto, for the card “Virtuelle eiendeler / kryptovaluta”</H3><View><Line title="Gains" note="Gevinst" value={krn(r.crypto.gain)} /><Line title="Losses" note="Tap" value={krn(Math.abs(r.crypto.loss))} /><Line title="Rewards from staking and interest" note="Inntekt, valued the day you got them" value={krn(r.incomeSum)} /><Line title={`Holdings on 1 January ${y + 1}`} note="Formue, at market price" value={r.noPrice.length && !r.wealth ? 'No price' : krn(r.wealth)} /><Line title={base < 0 ? 'About this much less tax' : 'About this much tax'} note="22 % of gains and rewards less losses, before wealth tax" value={krn(Math.abs(base) * .22)} /></View></View>
+      <View style={{ gap: 10 }}><Pick label="Which coins were sold first?" value={S.order} onChange={o => change(s => { s.order = o; })} options={[['fifo', 'First bought is sold first'], ['lifo', 'Last bought is sold first'], ['hifo', 'Highest cost is sold first']]} /><M>Skatteetaten sets no order for crypto, but you must be able to show which coins you sold and what they cost. Keep the same choice from year to year, or coins get counted twice. Coins on all your exchanges and wallets are treated as one pool here. If yours are kept apart, that matters for which ones were sold.</M></View>
+      <View style={{ gap: 10 }}><H3>Files</H3><Row><Btn primary title="For Kryptosekken" onPress={out(ks)} /><Btn title="Sales with gain and loss" onPress={out(sales)} /><Btn title="Rewards" onPress={out(inc)} /><Btn title="Holdings 1 January" onPress={out(hold)} /></Row>{msg ? <T>{msg}</T> : null}<M>The Kryptosekken file holds every crypto movement for the year. There, choose Generisk CSV/Excel-import. Give it every year from your first purchase, or costs will be missing.</M></View>
+      <View style={{ gap: 6 }}><H3>Crypto sales</H3>{r.disposals.length ? <View>{sold(r.disposals, 25)}</View> : <M>No crypto sold or swapped in {y}.</M>}</View>
+      <View style={{ gap: 6 }}><H3>Shares and funds</H3><M>Nordnet sends you a yearly statement (årsoppgave) and much is filled in already. Use this to check it. Sales are matched first in, first out. Shielding deduction is not included, and sales inside an Aksjesparekonto are not taxed until you take money out.</M><View><Line title="Gain or loss on sales" note="Gevinst eller tap" value={krn(r.stock.net)} /><Line title="Dividends" note="Utbytte" value={krn(r.div)} /><Line title="Tax already withheld" note="Kildeskatt" value={krn(r.divTax)} />{sold(r.shares, 15)}</View></View>
+      <M>This is help with the sums, not tax advice. You are responsible for what you hand in. Skatteetaten can ask for the files behind it, so keep your original exports.</M>
+    </Screen>);
+}
