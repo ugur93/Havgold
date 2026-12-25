@@ -1,4 +1,4 @@
-# Samlet (Expo)
+# Havgold (Expo)
 
 Shares and crypto in one portfolio, with imports, wallets, charts, a simulator, signals and Norwegian tax. One codebase for iPhone, Android and web (Expo SDK 58).
 
@@ -20,11 +20,11 @@ Everything used here is part of Expo Go, so no native build is needed to try it.
 | Your data | A file on the phone | This browser |
 | Firi and Binance keys | The phone's key store, never in backups | Not available, import files instead |
 
-There is no account and no sync between devices. Move data with Save a backup and Restore a backup under Add. Backups from the earlier web version work too.
+There is no account and no sync between devices. Move data with Save a backup and Restore a backup under Add. Backups from the earlier web version (called Samlet) work too.
 
 ## Making it a store app
 
-1. Change `com.example.samlet` in `app.json` to your own identifier, twice.
+1. Change `com.example.havgold` in `app.json` to your own identifier, twice.
 2. `npx eas-cli@latest build --platform ios` (or `android`), then `npx eas-cli@latest submit`.
 3. The web version needs a server for its API routes: `npx expo export --platform web`, then `npx eas-cli@latest deploy`. Those routes hold no keys and no personal data, but they are open to anyone who knows the address.
 

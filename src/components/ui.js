@@ -52,7 +52,7 @@ export function More({ title, children }) { const c = useTheme(), [o, set] = use
 export function Header() {
   useStore(); const c = useTheme(), pad = useSafeAreaInsets(); return (
     <View style={{ paddingTop: pad.top, backgroundColor: c.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line }}><View style={{ flexDirection: 'row', alignItems: 'center', height: 56, paddingHorizontal: 16, width: '100%', maxWidth: 1000, alignSelf: 'center' }}>
-      <T bold size={20} style={{ flex: 1 }}>Samlet</T>
+      <T bold size={20} style={{ flex: 1 }}>Havgold</T>
       <Row style={{ gap: 2 }}>{['NOK', 'USD', 'EUR'].map(b => <Pressable key={b} onPress={() => change(s => { s.base = b; })} accessibilityRole="button" accessibilityLabel={`Show in ${b}`} accessibilityState={{ selected: S.base === b }} style={{ minHeight: 40, paddingHorizontal: 10, justifyContent: 'center', borderRadius: 9, backgroundColor: S.base === b ? c.soft : 'transparent' }}><T bold size={14} color={S.base === b ? c.ink : c.mute}>{b}</T></Pressable>)}</Row>
     </View></View>);
 }

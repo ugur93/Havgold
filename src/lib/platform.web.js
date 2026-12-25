@@ -10,8 +10,8 @@ async function api(path, body) {
 const q = encodeURIComponent, no = async () => { throw new Error('Exchange sync works in the phone app.'); };
 export const live = { candles: (kind, sym, years) => api(`candles?kind=${kind}&sym=${q(sym)}&years=${years}`), search: s => api('search?q=' + q(s)), wallet: address => api('wallet', { address }), firi: no, binance: no };
 export const loadKeys = async () => hasKeys(), saveKey = async () => {}, hasKeys = () => ({ firi: false, binance: false });
-export async function loadState() { return JSON.parse(localStorage.getItem('samlet')); }
-export async function saveState(d) { localStorage.setItem('samlet', JSON.stringify(d)); }
+export async function loadState() { return JSON.parse(localStorage.getItem('havgold')); }
+export async function saveState(d) { localStorage.setItem('havgold', JSON.stringify(d)); }
 export async function saveFile(name, text) {
   const a = document.createElement('a'), u = URL.createObjectURL(new Blob([text])); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); return `${name} is saved.`;
 }

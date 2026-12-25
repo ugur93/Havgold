@@ -44,4 +44,4 @@ yarn-error.*
 .env
 .env.*
 !.env.example
-samlet-backup-*.json
+havgold-backup-*.json

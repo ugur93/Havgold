@@ -112,6 +112,6 @@ export async function addWallet(a) {
 export function dropWallet(a) { change(s => { s.wallets = s.wallets.filter(x => x !== a); s.trades = s.trades.filter(t => t.src !== wname(a)); }); }
 export async function sync(what) { const src = what === 'firi' ? 'Firi' : 'Binance', had = S.trades.some(t => t.src === src && !t.adj) && !D.sample, ts = replaceSource(src, await X.live[what]()); return `${src}: ${ts.length} movements.${had ? ` They replaced what was here from ${src} before.` : ''}`; }
 export async function setKey(k, v) { await X.saveKey(k, v.trim()); D.keys = X.hasKeys(); bump(); }
-export function restore(d) { if (!Array.isArray(d?.trades)) throw new Error('That is not a Samlet backup.'); start(); Object.assign(S, empty(), Object.fromEntries(Object.keys(empty()).filter(k => d[k] != null).map(k => [k, d[k]]))); save(); calc(); loadAll(); return S.trades.length; }
+export function restore(d) { if (!Array.isArray(d?.trades)) throw new Error('That is not a Havgold backup.'); start(); Object.assign(S, empty(), Object.fromEntries(Object.keys(empty()).filter(k => d[k] != null).map(k => [k, d[k]]))); save(); calc(); loadAll(); return S.trades.length; }
 export async function wipe() { start(); Object.assign(S, empty()); for (const k of X.KEYS) await X.saveKey(k, ''); D.keys = X.hasKeys(); save(); calc(); }
 export { E };

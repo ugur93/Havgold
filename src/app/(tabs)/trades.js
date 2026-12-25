@@ -17,7 +17,7 @@ export default function Trades() {
   const uniq = f => [['', 'All'], ...[...new Set(all.map(f))].sort().reverse().map(x => [x, x])];
   const out = async () => {
     if (D.sample) return setMsg('This is the example. Add your own trades first.');
-    try { setMsg(await saveFile(`samlet-trades${year ? '-' + year : ''}.csv`, E.sheet(['Date (Norway)', 'What', 'Kind', 'Name', 'Symbol', 'Amount', 'Price for one', 'Total', 'Currency', 'Fee', 'Where'], [...list].reverse().map(({ t }) => [when(t, 19), verb(t), t.cls === 'stock' ? 'Share' : 'Crypto', nameOf(t.key), t.key, t.qty || '', t.price ?? '', t.amount ?? (t.price != null ? t.qty * t.price : ''), t.cur, t.fee || 0, t.src])))); } catch (e) { setMsg(e.message); }
+    try { setMsg(await saveFile(`havgold-trades${year ? '-' + year : ''}.csv`, E.sheet(['Date (Norway)', 'What', 'Kind', 'Name', 'Symbol', 'Amount', 'Price for one', 'Total', 'Currency', 'Fee', 'Where'], [...list].reverse().map(({ t }) => [when(t, 19), verb(t), t.cls === 'stock' ? 'Share' : 'Crypto', nameOf(t.key), t.key, t.qty || '', t.price ?? '', t.amount ?? (t.price != null ? t.qty * t.price : ''), t.cur, t.fee || 0, t.src])))); } catch (e) { setMsg(e.message); }
   };
   return (
     <SectionList style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40, width: '100%', maxWidth: 1000, alignSelf: 'center' }} sections={sections} keyExtractor={x => x.t.id} stickySectionHeadersEnabled={false} keyboardShouldPersistTaps="handled" initialNumToRender={20}

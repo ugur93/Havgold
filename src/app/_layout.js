@@ -18,7 +18,7 @@ export default function Layout() {
     <SafeAreaProvider>
       <StatusBar style="auto" />
       <Stack screenOptions={{ headerStyle: { backgroundColor: c.bg }, headerTintColor: c.ink, contentStyle: { backgroundColor: c.bg }, headerBackTitle: 'Back' }}>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Samlet' }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Havgold' }} />
         <Stack.Screen name="holding/[key]" options={{ title: 'Holding' }} />
         <Stack.Screen name="trade/[id]" options={{ title: 'Trade' }} />
         <Stack.Screen name="find" options={{ title: 'Find an asset', presentation: 'modal' }} />
