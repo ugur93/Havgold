@@ -21,7 +21,7 @@ Everything used here is part of Expo Go, so no native build is needed to try it.
 | Your data | A file on the phone | This browser |
 | Exchange keys | The phone's key store, never in backups | Encrypted on your own server. Without one: not available, import files instead |
 
-There is no account and no sync between devices. Move data with Save a backup and Restore a backup under Add. Backups from the earlier web version (called Samlet) work too.
+Without your own server there is no account and no sync between devices. Move data with Save a backup and Restore a backup under Add. Backups from the earlier web version (called Samlet) work too.
 
 ## Making it a store app
 
