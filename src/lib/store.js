@@ -1,12 +1,13 @@
 // All app state in one place. Screens call useStore() and read S, P (holdings) and HI (history).
 import { useSyncExternalStore } from 'react';
 import E from '../core/engine';
-import * as X from './platform';
+import * as X from './backend';
+import SOURCES from '../core/sources';
 import { f0, today } from './format';
 
-const empty = () => ({ trades: [], assets: {}, manual: {}, watch: [], wallets: [], edits: {}, bal: {}, who: '', order: 'fifo', base: 'NOK', rate: { USD: 10, EUR: 11.5, SEK: 1, DKK: 1.55, GBP: 13.5 } });
+const empty = () => ({ trades: [], assets: {}, manual: {}, watch: [], wallets: [], edits: {}, bal: {}, seen: {}, who: '', order: 'fifo', base: 'NOK', rate: { USD: 10, EUR: 11.5, SEK: 1, DKK: 1.55, GBP: 13.5 } });
 export const S = empty();
-export const D = { P: { holdings: [], value: 0 }, HI: [], sample: false, ready: false, error: '', note: '', loading: false, keys: { firi: false, binance: false } };
+export const D = { P: { holdings: [], value: 0 }, HI: [], sample: false, ready: false, error: '', note: '', loading: false, keys: {}, gate: 'wait', user: null, status: null };
 export const C = {}, CUR = {}, FX = {}, NAME = {}, ERR = {};
 let version = 0, TX = {}, GP = null, PR = null; const subs = new Set();
 export const bump = () => { version++; subs.forEach(f => f()); };
@@ -44,22 +45,43 @@ function loadSample() {
 function start() { if (!D.sample) return; D.sample = false; for (const o of [C, CUR]) for (const k in o) delete o[k]; Object.assign(S, { ...empty(), base: S.base }); }
 
 /* ---------- saving ---------- */
-let timer = null, busy = false, again = false;
-export function save() { if (D.sample || !D.ready) return; clearTimeout(timer); timer = setTimeout(flush, 400); }
+let timer = null, busy = false, again = false, dirty = false;
+export function save() { if (D.sample || !D.ready) return; dirty = true; clearTimeout(timer); timer = setTimeout(flush, 400); }
 export async function flush() {
   if (D.sample || !D.ready) return; if (busy) { again = true; return; } busy = true;
-  try { await X.saveState({ ...S }); D.error = ''; } catch (e) { D.error = 'Your last change is not saved: ' + e.message; bump(); }
+  dirty = false;
+  try { await X.saveState({ ...S }); D.error = ''; }
+  catch (e) {
+    if (e.status === 409) { busy = again = false; await reload(); D.note = 'Something changed on another device, so the newest version was opened. Please check your last change.'; return bump(); }
+    dirty = true; D.error = 'Your last change is not saved: ' + e.message; bump();
+  }
   busy = false; if (again) { again = false; flush(); }
 }
 export function calc() { TX = {}; GP = PR = null; const m = model(); D.P = E.build(S.trades, m, today()); D.HI = E.history(S.trades, m, today()); bump(); }
 export function change(f) { f(S); level(); save(); calc(); }
 
+const clear = () => { for (const o of [C, CUR, FX, NAME, ERR]) for (const k in o) delete o[k]; Object.assign(S, empty()); D.sample = false; D.ready = false; D.error = D.note = ''; };
+async function read() { const d = await X.loadState(); if (d?.trades && (d.trades.length || d.watch?.length || d.wallets?.length)) { start(); Object.assign(S, empty(), d); return true; } return false; }
+// Finds out where the data lives: on this device, or on the person's own server, where a sign-in may come first.
 export async function boot() {
-  loadSample(); calc();
-  try { const d = await X.loadState(); if (d?.trades && (d.trades.length || d.watch?.length)) { start(); Object.assign(S, d); } D.ready = true; }
-  catch (e) { D.error = `${e.message} Nothing will be saved until it opens again, so your file is left as it is. Close and reopen the app.`; bump(); return; }
-  D.keys = await X.loadKeys().catch(() => D.keys); calc(); loadAll();
+  clear(); loadSample(); calc(); const c = await X.connect(); D.user = c.user || null; D.gate = c.gate; if (c.gate !== 'open') { D.error = c.error || ''; return bump(); }
+  try { await read(); D.ready = true; }
+  catch (e) { D.error = `${e.message} Nothing will be saved until it opens again, so your data is left as it is. Close and reopen the app.`; bump(); return; }
+  D.keys = await X.loadKeys().catch(() => D.keys); D.status = X.remote() ? X.status() : null; calc(); await poll(); loadAll();
 }
+async function reload() { try { await read(); calc(); loadAll(); } catch (e) { D.error = e.message; bump(); } }
+// The server reads the exchanges by itself. This picks up what it has found since last time.
+let polling = false;
+export async function poll() {
+  if (!X.remote() || !D.ready || polling) return; polling = true;
+  try {
+    const st = await X.refresh(); D.status = st; D.keys = X.hasKeys(); if (st.v > X.version() && !dirty && !busy) await reload();
+    for (const f of st.feeds) { if (!f.at || (S.seen[f.src] || 0) >= f.at) continue; const w = f.src.startsWith('w:') ? f.src.slice(2) : '', name = w ? wname(w) : SOURCES.find(s => s.id === f.src)?.name; if (!name || (w && !S.wallets.includes(w)) || (!w && !D.keys[f.src])) continue; const { r, at } = await X.feed(f.src); replaceSource(name, r); S.seen = { ...S.seen, [f.src]: at }; save(); }
+  } catch (e) { if (e.status === 401) { D.gate = 'login'; D.user = null; } } polling = false; bump();
+}
+export async function enter(f) { await f(); await boot(); }
+export async function leave() { await flush(); await X.logout(); await boot(); }
+export async function useServer(base) { await flush(); await X.useServer(base); await boot(); }
 
 /* ---------- live prices ---------- */
 const years = () => { const first = S.trades.reduce((m, t) => t.date < m ? t.date : m, today()); return Math.min(15, Math.max(5, Math.ceil((Date.now() - Date.parse(first)) / 3.15e10) + 1)); };
@@ -120,8 +142,11 @@ export async function addWallet(a) {
   return `${r.chain}: ${r.balances.filter(b => b.qty > 0).length} coins, ${ts.length} movements.${r.full ? '' : ' The history is incomplete, so the rest of the balance is counted at today’s price and its gain is not reliable.'}${r.failed?.length ? ` No answer from ${r.failed.join(', ')}.` : ''}`;
 }
 export function dropWallet(a) { change(s => { s.wallets = s.wallets.filter(x => x !== a); s.trades = s.trades.filter(t => t.src !== wname(a)); delete s.bal[wname(a)]; }); }
-export async function sync(what) { const src = what === 'firi' ? 'Firi' : 'Binance', had = S.trades.some(t => t.src === src && !t.adj) && !D.sample, ts = replaceSource(src, await X.live[what]()); return `${src}: ${ts.length} movements.${had ? ` They replaced what was here from ${src} before.` : ''}`; }
-export async function setKey(k, v) { await X.saveKey(k, v.trim()); D.keys = X.hasKeys(); bump(); }
+export async function sync(what) {
+  const src = SOURCES.find(s => s.id === what).name, had = S.trades.some(t => t.src === src && !t.adj && !t.man) && !D.sample, { r, at } = await X.sync(what), ts = replaceSource(src, r); if (at) { S.seen = { ...S.seen, [what]: at }; save(); }
+  return `${src}: ${ts.length} movements.${had ? ` They replaced what was here from ${src} before.` : ''}`;
+}
+export async function setKey(k, v) { await X.saveKey(k, v.trim()); D.keys = X.hasKeys(); if (X.remote()) D.status = X.status(); bump(); }
 export function restore(d) { if (!Array.isArray(d?.trades)) throw new Error('That is not a Havgold backup.'); start(); Object.assign(S, empty(), Object.fromEntries(Object.keys(empty()).filter(k => d[k] != null).map(k => [k, d[k]]))); save(); calc(); loadAll(); return S.trades.length; }
 export async function wipe() { start(); Object.assign(S, empty()); for (const k of X.KEYS) await X.saveKey(k, ''); D.keys = X.hasKeys(); save(); calc(); }
 export { E };

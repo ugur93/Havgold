@@ -1,6 +1,7 @@
 // Live prices, wallets and exchanges. Runs on the phone itself, and behind the web version's API routes.
-// env holds the person's own keys, hmac(secret, text) returns SHA-256 in hex.
-module.exports = function createLive({ env = {}, hmac } = {}) {
+// env holds the person's own keys, hmac(secret, text) returns SHA-256 in hex, sign512 is Kraken's signature.
+// Each exchange takes peek: then it returns only the balances, a cheap way to see whether anything happened.
+module.exports = function createLive({ env = {}, hmac, sign512 } = {}) {
 /* ---------- helpers ---------- */
 const day = t => new Date(t).toISOString().slice(0, 10);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -181,7 +182,7 @@ async function wallet(a) {
 }
 
 /* ---------- exchanges: read-only keys, kept in .env ---------- */
-async function firi() {
+async function firi(peek) {
   if (!env.FIRI_API_KEY) throw new Say('Add your Firi key first.');
   const sign = () => {
     const h = { 'firi-access-key': env.FIRI_API_KEY, 'miraiex-access-key': env.FIRI_API_KEY }; let q = '';
@@ -191,7 +192,7 @@ async function firi() {
     } return { h, q };
   };
   const call = (p, q = '') => { const s = sign(); return get(`https://api.firi.com${p}?${[q, s.q].filter(Boolean).join('&')}`, { headers: s.h }); };
-  const bal = await call('/v2/balances'), lines = [], seen = new Set();
+  const bal = await call('/v2/balances'), lines = [], seen = new Set(), balances = bal.map(b => ({ coin: b.currency, qty: +b.balance })).filter(b => b.qty > 0); if (peek) return { balances };
   for (let y = 2018; y <= new Date().getUTCFullYear(); y++) {
     const r = await call('/v2/history/transactions/' + y), list = Array.isArray(r) ? r : r.transactions || [];
     for (const t of list) {
@@ -199,14 +200,19 @@ async function firi() {
       lines.push({ date: day(t.date), time: t.date, group: d.match_id || d.withdraw_id || d.deposit_id || t.id, coin: t.amount_currency || t.currency, change: +t.amount, fee: /fee$/i.test(t.type || ''), kind: /bonus/i.test(t.type || '') ? 'free' : /stak|reward/i.test(t.type || '') ? 'income' : undefined });
     }
   }
-  return { lines, balances: bal.map(b => ({ coin: b.currency, qty: +b.balance })).filter(b => b.qty > 0) };
+  return { lines, balances };
 }
-async function binance() {
+async function binance(peek) {
   if (!env.BINANCE_API_KEY || !env.BINANCE_SECRET) throw new Say('Add your Binance key and secret first.');
   const B = 'https://api.binance.com'; const skew = (await get(B + '/api/v3/time')).serverTime - Date.now();
   const call = (p, q = {}) => { const s = new URLSearchParams({ ...q, recvWindow: 20000, timestamp: Date.now() + skew }).toString(); return get(`${B}${p}?${s}&signature=${hmac(env.BINANCE_SECRET, s)}`, { headers: { 'X-MBX-APIKEY': env.BINANCE_API_KEY } }); };
+  if (peek === 'check') {
+    const r = await call('/sapi/v1/account/apiRestrictions'), bad = ['enableWithdrawals', 'enableInternalTransfer', 'permitsUniversalTransfer', 'enableSpotAndMarginTrading', 'enableMargin', 'enableFutures', 'enableVanillaOptions', 'enablePortfolioMarginTrading'].filter(k => r[k]);
+    if (bad.length) throw new Say('This Binance key can do more than read, so it was not saved. Make a new key with only Enable Reading ticked.'); return {};
+  }
   const acc = await call('/api/v3/account', { omitZeroBalances: true }), sum = {};
   for (const b of acc.balances) { const q = +b.free + +b.locked, c = b.asset.replace(/^LD(?=[A-Z0-9]{3})/, ''); if (q > 0) sum[c] = (sum[c] || 0) + q; }
+  const balances = Object.entries(sum).map(([coin, qty]) => ({ coin, qty })); if (peek) return { balances };
   const want = new Set([...Object.keys(sum), ...(env.BINANCE_COINS || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean)]);
   const syms = (await get(B + '/api/v3/exchangeInfo?permissions=SPOT')).symbols.filter(s => want.has(s.baseAsset) && /^(USDT|USDC|FDUSD|BUSD|BTC|ETH|BNB|EUR|TRY)$/.test(s.quoteAsset)), lines = [];
   for (const s of syms) {
@@ -218,11 +224,40 @@ async function binance() {
         lines.push({ ...l, coin: s.baseAsset, change: k * t.qty }, { ...l, coin: s.quoteAsset, change: -k * t.quoteQty }); if (+t.commission) lines.push({ ...l, coin: t.commissionAsset, change: -t.commission, fee: true });
       }
       if (ts.length < 1000) break; from = ts.at(-1).id + 1;
-    } await wait(60);
+    } await wait(120);
   }
-  return { lines, balances: Object.entries(sum).map(([coin, qty]) => ({ coin, qty })) };
+  return { lines, balances };
+}
+// Reading at Bare Bitcoin needs only the public half of the key, which cannot move anything.
+async function bare(peek) {
+  if (!env.BARE_API_KEY) throw new Say('Add your Bare Bitcoin key first.'); if (!/^bb\/public\//.test(env.BARE_API_KEY)) throw new Say('Use the public half of the key. It starts with bb/public/. The secret half is not needed.');
+  const call = p => get('https://api.bb.no/v1/tax/' + p, { headers: { 'x-bb-api-key': env.BARE_API_KEY } }), b = await call('balance'), balances = [{ coin: 'BTC', qty: (b.bitcoinAccounts || []).reduce((s, a) => s + +a.balanceBtc, 0) }]; if (peek) return { balances };
+  const lines = []; let q = '';
+  for (let i = 0; i < 500; i++) {
+    const r = await call('transactions?pageSize=200' + q);
+    for (const t of r.transactions || []) {
+      if (!t.finalizeTime) continue; const ty = t.type.replace('TAX_TRANSACTION_TYPE_', ''), at = t.createTime, l = { date: day(at), time: at, group: t.id, note: t.note || undefined, kind: ty === 'BTC_BONUS' ? 'free' : t.isPayment ? 'spend' : undefined }, inn = +t.inAmount || 0, fee = +t.feeAmount || 0;
+      if (/^FIAT|^COST/.test(ty)) continue; // in a trade the amount paid already holds the fee; for a withdrawal it comes on top
+      const out = (+t.outAmount || 0) - (/BUY|SELL/.test(ty) ? fee : 0); if (inn) lines.push({ ...l, coin: t.inCurrency, change: inn }); if (out > 0) lines.push({ ...l, coin: t.outCurrency, change: -out }); if (fee) lines.push({ ...l, coin: t.feeCurrency, change: -fee, fee: true });
+    }
+    if (!r.hasMore) break; q = `&after=${encodeURIComponent(r.nextAfter)}&afterId=${encodeURIComponent(r.nextAfterId)}`;
+  }
+  return { lines, balances };
+}
+async function kraken(peek) {
+  if (!env.KRAKEN_API_KEY || !env.KRAKEN_SECRET) throw new Say('Add your Kraken key and secret first.'); let last = 0;
+  const call = async (m, q = {}) => { const nonce = String(last = Math.max(last + 1, Date.now() * 1000)), path = '/0/private/' + m, body = new URLSearchParams({ nonce, ...q }).toString(), r = await get('https://api.kraken.com' + path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'API-Key': env.KRAKEN_API_KEY, 'API-Sign': sign512(env.KRAKEN_SECRET, path, nonce, body) }, body }, 0); if (r.error?.length) throw new Say('Kraken: ' + r.error.join(', ')); return r.result; };
+  if (peek === 'check') { const i = await call('GetApiKeyInfo').catch(() => null); if (i && /withdraw-funds|modify-trades|close-trades|earn-funds|add-funds/.test(JSON.stringify(i.permissions || ''))) throw new Say('This Kraken key can do more than read, so it was not saved. Make a new key with only Query ledger entries ticked.'); await call('Ledgers'); return {}; }
+  const fix = a => ({ XXBT: 'BTC', XBT: 'BTC', XXDG: 'DOGE', XDG: 'DOGE' })[a = a.replace(/[.](S|M|F|P|B)$|\d+[.]S$/, '')] || (/^[XZ][A-Z]{3}$/.test(a) ? a.slice(1) : a), lines = [], sum = {};
+  const first = await call('Ledgers'), n = first.count || 0; if (peek) return { balances: [{ coin: '#', qty: n }] }; const all = { ...first.ledger };
+  for (let o = 50; o < n; o += 50) { await wait(3000); Object.assign(all, (await call('Ledgers', { ofs: o })).ledger); }
+  for (const x of Object.values(all)) {
+    const at = Math.round(x.time * 1000), coin = fix(x.asset), a = +x.amount, f = +x.fee; sum[coin] = (sum[coin] || 0) + a - f; if (/alloc/.test(x.subtype) || (x.type === 'transfer' && /spot|staking|futures/.test(x.subtype))) continue;
+    const l = { date: day(at), time: String(at), group: x.refid, coin, kind: x.type === 'staking' || (x.type === 'earn' && x.subtype === 'reward') || x.type === 'dividend' ? 'income' : undefined }; if (a) lines.push({ ...l, change: a }); if (f) lines.push({ ...l, change: -f, fee: true });
+  }
+  return { lines, balances: Object.entries(sum).filter(x => x[1] > 1e-9).map(([coin, qty]) => ({ coin, qty })) };
 }
 
 
-return { chainOf, wallet, firi, binance, candles, search, Say };
+return { chainOf, wallet, firi, binance, bare, kraken, candles, search, Say };
 };

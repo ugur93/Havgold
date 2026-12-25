@@ -191,7 +191,7 @@
     const ix = n => head.findIndex(h => h.toLowerCase() === n), fix = a => ({ XXBT: 'BTC', XBT: 'BTC', XXDG: 'DOGE', XDG: 'DOGE' })[a = a.toUpperCase().replace(/[.](S|M|F|P|B)$|\d+[.]S$/, '')] || (/^[XZ][A-Z]{3}$/.test(a) ? a.slice(1) : a), lines = [], skipped = {};
     rows.forEach(r => {
       if (!clean(r[ix('txid')])) return; const ty = clean(r[ix('type')]).toLowerCase(), sub = clean(r[ix('subtype')]).toLowerCase(), t = clean(r[ix('time')]);
-      if (ty === 'transfer' && /spot|staking|futures/.test(sub)) { skipped['own transfers'] = (skipped['own transfers'] || 0) + 1; return; }
+      if (/alloc/.test(sub) || (ty === 'transfer' && /spot|staking|futures/.test(sub))) { skipped['own transfers'] = (skipped['own transfers'] || 0) + 1; return; }
       const l = { date: toDate(t), time: t, group: clean(r[ix('refid')]), coin: fix(clean(r[ix('asset')])), kind: kindOf(ty) }, a = num(r[ix('amount')]), f = num(r[ix('fee')]);
       if (a) lines.push({ ...l, change: a }); if (f > 0) lines.push({ ...l, change: -f, fee: true });
     });

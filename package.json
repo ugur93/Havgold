@@ -32,8 +32,10 @@
     "ios": "expo start --ios",
     "android": "expo start --android",
     "web": "expo start --web",
-    "test": "node --test test/engine.test.js test/live.test.js",
-    "chart-lib": "node scripts/chart-lib.js"
+    "test": "node --test test/engine.test.js test/live.test.js test/server.test.js",
+    "chart-lib": "node scripts/chart-lib.js",
+    "build:web": "HAVGOLD_WEB=files expo export --platform web --output-dir dist",
+    "server": "node server/index.js"
   },
   "private": true
 }

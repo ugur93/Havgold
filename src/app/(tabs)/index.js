@@ -18,7 +18,7 @@ export default function Portfolio() {
   const noPrice = hs.filter(h => ERR[h.key]), unknown = hs.filter(h => h.unknown), eff = 1 / hs.reduce((s, h) => s + h.w ** 2, 0);
   return (
     <Screen>
-      {D.error ? <T color={c.down}>{D.error}</T> : null}
+      {D.error ? <T color={c.down}>{D.error}</T> : null}{D.note ? <T>{D.note}</T> : null}
       {D.sample ? <View style={{ backgroundColor: c.note, borderRadius: 14, padding: 14, gap: 4 }}><T>This is an example with invented prices.</T><Btn plain title="Use my own" style={{ alignSelf: 'flex-start' }} onPress={() => router.navigate('/add')} /></View> : null}
       <View>
         <Row><M>{D.sample ? 'Sample portfolio' : 'Everything you own'}</M>{D.loading ? <ActivityIndicator size="small" /> : null}</Row>

@@ -1,0 +1,23 @@
+services:
+  havgold:
+    build: .
+    image: havgold
+    container_name: havgold
+    restart: unless-stopped
+    init: true
+    ports: ["8080:8080"]   # left: the port on your NAS
+    volumes: ["havgold:/data"]
+    environment:
+      SCAN_MINUTES: 10
+      # Behind a reverse proxy with https, set these two:
+      # PUBLIC_URL: https://havgold.example.com
+      # TRUST_PROXY: "1"
+      # Better than the key file in /data: your own secret of 32+ characters, kept in a .env file.
+      # Choose before the first start. Changing it later makes the data unreadable.
+      # HAVGOLD_SECRET: ${HAVGOLD_SECRET}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  havgold:

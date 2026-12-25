@@ -45,3 +45,6 @@ yarn-error.*
 .env.*
 !.env.example
 havgold-backup-*.json
+
+data/
+.env

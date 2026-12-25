@@ -5,14 +5,16 @@ import * as Print from 'expo-print';
 import * as SecureStore from 'expo-secure-store';
 import * as Sharing from 'expo-sharing';
 import { hmac } from '@noble/hashes/hmac.js';
-import { sha256 } from '@noble/hashes/sha2.js';
+import { sha256, sha512 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import createLive from '../core/live';
+import SOURCES from '../core/sources';
 
 export const NATIVE = true;
-export const KEYS = ['FIRI_API_KEY', 'FIRI_SECRET', 'FIRI_CLIENT_ID', 'BINANCE_API_KEY', 'BINANCE_SECRET', 'BINANCE_COINS'];
-const env = {};
-export const live = createLive({ env, hmac: (secret, text) => bytesToHex(hmac(sha256, utf8ToBytes(secret), utf8ToBytes(text))) });
+export const KEYS = SOURCES.flatMap(s => s.keys.map(k => k[0]));
+const env = {}, bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+function sign512(key, path, nonce, body) { const a = utf8ToBytes(path), b = sha256(utf8ToBytes(nonce + body)), m = new Uint8Array(a.length + b.length); m.set(a); m.set(b, a.length); return btoa(String.fromCharCode(...hmac(sha512, bytes(key), m))); }
+export const live = createLive({ env, hmac: (secret, text) => bytesToHex(hmac(sha256, utf8ToBytes(secret), utf8ToBytes(text))), sign512 });
 
 // Readable only on this phone while it is unlocked, and never part of a backup or sync.
 const opt = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
@@ -20,11 +22,16 @@ export async function loadKeys() {
   for (const k of KEYS) env[k] = (await SecureStore.getItemAsync(k, opt)) || '';
   return hasKeys();
 }
+// Which server this phone is connected to, if any. Without one everything stays here.
+export async function loadServer() { try { return JSON.parse(await SecureStore.getItemAsync('SERVER', opt)) || null; } catch { return null; } }
+export const saveServer = s => s ? SecureStore.setItemAsync('SERVER', JSON.stringify(s), opt) : SecureStore.deleteItemAsync('SERVER', opt);
 export async function saveKey(k, v) {
+  const s = SOURCES.find(s => s.keys.some(x => x[0] === k)), next = { ...env, [k]: v };
+  if (v && s.check && s.need.includes(k) && s.need.every(n => next[n])) { const old = env[k]; env[k] = v; try { await live[s.id]('check'); } catch (e) { env[k] = old; throw e; } }
   if (v) await SecureStore.setItemAsync(k, v, opt); else await SecureStore.deleteItemAsync(k, opt);
   env[k] = v;
 }
-export const hasKeys = () => ({ firi: !!env.FIRI_API_KEY, binance: !!(env.BINANCE_API_KEY && env.BINANCE_SECRET) });
+export const hasKeys = () => Object.fromEntries(SOURCES.map(s => [s.id, s.need.every(k => env[k])]));
 
 const main = () => new File(Paths.document, 'portfolio.json'), fresh = () => new File(Paths.document, 'portfolio.new.json');
 export async function loadState() {

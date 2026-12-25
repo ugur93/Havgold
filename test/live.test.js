@@ -1,4 +1,5 @@
 // The live services are replaced by stand-ins shaped like their documented answers.
+const assert = require('node:assert');
 const test = require('node:test'), A = require('node:assert'), E = require('../src/core/engine.js'), { createHmac } = require('node:crypto'), env = {}, S = require('../src/core/live.js')({ env, hmac: (k, t) => createHmac('sha256', k).update(t).digest('hex') });
 const J = o => new Response(JSON.stringify(o)); let routes = {}; const seen = [];
 globalThis.fetch = async (u, o) => { seen.push([u, o]); for (const k in routes) if (u.includes(k)) return routes[k](u, o); return new Response('{}', { status: 404 }); };
@@ -42,3 +43,12 @@ test('cardano: payments, fee and staking rewards match the balance', async () =>
   const w = await S.wallet('addr1' + 'q'.repeat(60)); near(w.lines.reduce((s, l) => s + l.change, 0), 62.8); A.equal(w.lines.filter(l => l.kind === 'income').length, 1); near(w.lines.find(l => l.fee).change, -.2);
 });
 test('norges bank rates per 100 units', async () => { routes = { 'norges-bank': () => new Response('FREQ;TIME_PERIOD;OBS_VALUE;UNIT_MULT\nB;2024-01-02;98.5;2') }; const c = await S.candles('fx', 'SEKNOK=X', 5); near(c.candles[0].c, .985); });
+
+test('Kraken ledger: signature, pages, fees, staking and moves inside Kraken', async () => {
+  const crypto = require('node:crypto'), sign512 = (k, p, n, b) => crypto.createHmac('sha512', Buffer.from(k, 'base64')).update(Buffer.concat([Buffer.from(p), crypto.createHash('sha256').update(n + b).digest()])).digest('base64');
+  // The example from Kraken's own documentation.
+  assert.equal(sign512('kQH5HW/8p1uGOVjbgWA7FunAmGO8lsSUXNsu3eow76sz84Q18fWxnyRzBHCd3pd5nE9qa99HAZtuZuj6F1huXg==', '/0/private/AddOrder', '1616492376594', 'nonce=1616492376594&ordertype=limit&pair=XBTUSD&price=37500&type=buy&volume=1.25'), '4/dpxb3iT4tp/ZCVEwSnEsLxx0bqyhLpdfOpc6fn7OR8+UClSV5n9E6aSS8MPtnRfp32bAb0nmbRn6H8ndwLUQ==');
+  const x = (type, asset, amount, fee, refid, subtype = '') => ({ type, asset, amount: String(amount), fee: String(fee), refid, subtype, time: 1704200000.5 }), L = { a: x('trade', 'ZEUR', -100, 0.4, 'T1'), b: x('trade', 'XXBT', 0.01, 0, 'T1'), c: x('staking', 'DOT.S', 1, 0, 'S1'), d: x('transfer', 'DOT', -5, 0, 'M1', 'spottostaking'), e: x('transfer', 'DOT.S', 5, 0, 'M2', 'stakingfromspot') }, old = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: [], result: { ledger: L, count: 5 } }));
+  try { const r = await require('../src/core/live')({ env: { KRAKEN_API_KEY: 'k', KRAKEN_SECRET: 'c2VjcmV0' }, sign512 }).kraken(); assert.equal(r.lines.length, 4); assert.deepEqual(r.lines.map(l => [l.coin, l.change]), [['EUR', -100], ['EUR', -0.4], ['BTC', 0.01], ['DOT', 1]]); assert.equal(r.lines[3].kind, 'income'); assert.equal(r.balances.find(b => b.coin === 'DOT').qty, 1); } finally { globalThis.fetch = old; }
+});
