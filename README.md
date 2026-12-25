@@ -40,6 +40,8 @@ Before a public release: Yahoo Finance has no official API and its terms are for
 - `src/core/chart-page.js`: TradingView's lightweight-charts in a web view. After updating that package run `npm run chart-lib`.
 - `npm test` checks the engine and the live data code against stand-in services.
 
+Ideas for later, including how Havgold could earn money, are in [IDEAS.md](IDEAS.md).
+
 ## Two ways to run Havgold
 
 **Private phone app (the default).** No server, no account. The portfolio is a file on the phone and exchange keys are in the phone's key store. The phone talks straight to the exchanges and price sources. New trades are read when you press sync.
