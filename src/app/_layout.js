@@ -21,6 +21,8 @@ export default function Layout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Havgold' }} />
         <Stack.Screen name="holding/[key]" options={{ title: 'Holding' }} />
         <Stack.Screen name="trade/[id]" options={{ title: 'Trade' }} />
+        <Stack.Screen name="new" options={{ title: 'Add a trade', presentation: 'modal' }} />
+        <Stack.Screen name="gaps" options={{ title: 'Missing transactions' }} />
         <Stack.Screen name="find" options={{ title: 'Find an asset', presentation: 'modal' }} />
       </Stack>
     </SafeAreaProvider>);

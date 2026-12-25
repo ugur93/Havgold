@@ -102,3 +102,14 @@ test('mapper with no symbol column', () => { const c = E.parseCSV('Dato;Type;Ant
 
 test('Norwegian clock equals the system one', () => { const F = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Oslo', dateStyle: 'short', timeStyle: 'medium' }); for (let t = Date.UTC(2010, 0, 1); t < Date.UTC(2031, 0, 1); t += 17e5 * 3) A.equal(E.oslo(t), F.format(new Date(t)).replace(',', '')); });
 test('file encodings', () => { const s = 'Beløp; Kjøpt – 12 € æøå 😀'; A.equal(E.decode(Buffer.from(s)), s); A.equal(E.decode(Buffer.concat([Buffer.from([255, 254]), Buffer.from(s, 'utf16le')])), s); A.equal(E.decode(Uint8Array.from([0x42, 0xf8, 0x80, 0x96])), 'Bø€–'); });
+test('holes: found per place, sized, and explained by a lost transfer', () => {
+  const tr = [T('buy', '2024-01-01', 1, 100), T('out', '2024-02-01', .5, null, { time: '2024-02-01T10:00:00Z' }), T('sell', '2024-03-01', .2, 200, { src: 'Binance' }), T('sell', '2024-03-05', .3, 200, { src: 'Binance' })], g = E.gaps(tr); A.equal(g.length, 1); A.equal(g[0].src, 'Binance'); near(g[0].need, .5); A.equal(g[0].day, '2024-03-01'); A.equal(g[0].from.qty, .5); A.equal(g[0].ids.length, 2);
+  const fixed = [...tr, T('in', '2024-02-01', .5, null, { id: 'new', src: 'Binance', kind: 'transfer' })]; A.equal(E.gaps(fixed).length, 0); A.equal(E.pairs(fixed).get('new').src, 'Firi'); A.equal(E.pairs(fixed).size, 2);
+  const r = E.tax(fixed, M({ candles: { BTC: [{ t: '2024-01-01', c: 100 }] }, cur: { BTC: 'NOK' } }), 2024); near(r.crypto.gain, 50); A.equal(r.review.length, 0);
+  A.equal(E.gaps([T('buy', '2024-01-01', .1, 1), T('buy', '2024-01-02', .2, 1), T('sell', '2024-01-03', .3, 1)]).length, 0);
+});
+test('staking and mining are income apart; notes reach the Kryptosekken file and come back', () => {
+  const m = M({ candles: { BTC: [{ t: '2024-01-01', c: 100 }] }, cur: { BTC: 'NOK' } }), tr = [T('in', '2024-01-02', 1, null, { kind: 'income', note: 'Januar, "Lido"\nkjøp' }), T('in', '2024-01-03', 2, null, { kind: 'mining' })], r = E.tax(tr, m, 2024); near(r.incomeSum, 300); near(r.miningSum, 200);
+  const k = E.kryptosekken(tr, 2024).csv, l = k.trim().split('\r\n'); A.ok(l[1].includes('Inntekt,1,BTC') && l[1].endsWith('Firi,Januar Lido kjøp')); A.ok(l[2].includes('Mining,2,BTC')); A.ok(l.every(x => x.split(',').length === 10));
+  const b = E.detect(E.parseCSV(k)).trades; A.equal(b[0].note, 'Januar Lido kjøp'); A.equal(b[1].kind, 'mining');
+});

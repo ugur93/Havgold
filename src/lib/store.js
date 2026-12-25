@@ -4,11 +4,11 @@ import E from '../core/engine';
 import * as X from './platform';
 import { f0, today } from './format';
 
-const empty = () => ({ trades: [], assets: {}, manual: {}, watch: [], wallets: [], edits: {}, order: 'fifo', base: 'NOK', rate: { USD: 10, EUR: 11.5, SEK: 1, DKK: 1.55, GBP: 13.5 } });
+const empty = () => ({ trades: [], assets: {}, manual: {}, watch: [], wallets: [], edits: {}, bal: {}, who: '', order: 'fifo', base: 'NOK', rate: { USD: 10, EUR: 11.5, SEK: 1, DKK: 1.55, GBP: 13.5 } });
 export const S = empty();
 export const D = { P: { holdings: [], value: 0 }, HI: [], sample: false, ready: false, error: '', note: '', loading: false, keys: { firi: false, binance: false } };
 export const C = {}, CUR = {}, FX = {}, NAME = {}, ERR = {};
-let version = 0, TX = {}; const subs = new Set();
+let version = 0, TX = {}, GP = null, PR = null; const subs = new Set();
 export const bump = () => { version++; subs.forEach(f => f()); };
 export const useStore = () => useSyncExternalStore(f => (subs.add(f), () => subs.delete(f)), () => version, () => 0);
 
@@ -18,6 +18,8 @@ export const clsOf = k => S.assets[k]?.cls || SAMPLE[k]?.cls || 'crypto';
 export const money = (n, d) => n == null || !isFinite(n) ? '–' : S.base === 'NOK' ? f0(n, d ?? (Math.abs(n) < 100 ? 2 : 0)) + ' kr' : (n < 0 ? '−' : '') + (S.base === 'USD' ? '$' : '€') + f0(Math.abs(n), d ?? (Math.abs(n) < 100 ? 2 : 0));
 export const plus = n => (n > 0 ? '+' : '') + money(n);
 export const taxOf = y => TX[y] ??= E.tax(S.trades, model(), y, S.order);
+export const gaps = () => GP ??= D.sample ? [] : E.gaps(S.trades);
+export const partner = t => (PR ??= E.pairs(S.trades)).get(t.id);
 export const thisYear = () => +today().slice(0, 4);
 export const priced = k => (C[k]?.length || 0) > 30;
 export const known = extra => [...new Set([...D.P.holdings.filter(h => h.qty > 0 && !E.STABLE.has(h.key)).map(h => h.key), ...S.watch, ...(extra ? [extra] : [])])];
@@ -49,8 +51,8 @@ export async function flush() {
   try { await X.saveState({ ...S }); D.error = ''; } catch (e) { D.error = 'Your last change is not saved: ' + e.message; bump(); }
   busy = false; if (again) { again = false; flush(); }
 }
-export function calc() { TX = {}; const m = model(); D.P = E.build(S.trades, m, today()); D.HI = E.history(S.trades, m, today()); bump(); }
-export function change(f) { f(S); save(); calc(); }
+export function calc() { TX = {}; GP = PR = null; const m = model(); D.P = E.build(S.trades, m, today()); D.HI = E.history(S.trades, m, today()); bump(); }
+export function change(f) { f(S); level(); save(); calc(); }
 
 export async function boot() {
   loadSample(); calc();
@@ -87,19 +89,27 @@ export async function need(k) { if (k && !C[k]) { await load(k); calc(); } retur
 export function addTrades(ts) {
   start(); const have = new Set(S.trades.map(t => t.id)), nw = ts.filter(t => !have.has(t.id) && !S.edits[t.id]?.del).map(t => ({ ...t, ...S.edits[t.id] })); S.trades = [...S.trades, ...nw];
   for (const t of nw) { const a = S.assets[t.key] ??= { name: t.name, cls: t.cls }; if (t.isin) a.isin = t.isin; else if (t.cls === 'stock') a.y ??= t.key; }
-  save(); calc(); loadAll(); return nw.length;
+  level(); save(); calc(); loadAll(); return nw.length;
 }
 export const isNew = t => D.sample || (!S.trades.some(x => x.id === t.id) && !S.edits[t.id]?.del);
 export function remove(id) { change(s => { s.trades = s.trades.filter(t => t.id !== id); s.edits[id] = { del: 1 }; }); }
-export function put(ids, o) { const has = new Set(ids); change(s => { s.trades = s.trades.map(t => has.has(t.id) ? { ...t, ...o } : t); ids.forEach(i => { s.edits[i] = { ...s.edits[i], ...o, kind: o.kind ?? null }; }); }); }
+export function put(ids, o) { const has = new Set(ids); change(s => { s.trades = s.trades.map(t => has.has(t.id) ? { ...t, ...o } : t); ids.forEach(i => { s.edits[i] = { ...s.edits[i], ...o, ...('kind' in o ? { kind: o.kind ?? null } : {}) }; }); }); }
 // Makes the history of one source end at the balance that source reports.
 function settle(ts, bal, src) {
   const have = {}, want = Object.fromEntries(bal.map(b => [b.coin.toUpperCase(), b.qty])), out = []; ts.forEach(t => { have[t.key] = (have[t.key] || 0) + (t.type === 'buy' || t.type === 'in' ? 1 : -1) * t.qty; });
   for (const k of new Set([...Object.keys(have), ...Object.keys(want)])) { if (E.FIAT.has(k)) continue; const d = (want[k] || 0) - (have[k] || 0); if (Math.abs(d) > 1e-8 && Math.abs(d) > (want[k] || 0) * 1e-6) out.push({ id: `adj|${src}|${k}`, type: d > 0 ? 'in' : 'out', key: k, name: k, cls: 'crypto', qty: Math.abs(d), price: E.STABLE.has(k) ? 1 : null, cur: 'USD', fee: 0, date: today(), src, adj: true }); }
   return [...ts, ...out];
 }
+// Corrections shrink by themselves when the missing trade is added, changed or removed.
+function level() {
+  for (const src in S.bal) {
+    const old = new Map(S.trades.filter(t => t.adj && t.src === src).map(t => [t.id, t])), ts = S.trades.filter(t => t.src === src && !t.adj);
+    const adj = settle(ts, S.bal[src], src).filter(t => t.adj && !S.edits[t.id]?.del).map(t => { const e = S.edits[t.id] || {}, same = (e.type || t.type) === t.type; return { ...t, date: old.get(t.id)?.date || t.date, ...(same && e.kind ? { kind: e.kind } : {}), ...(same && e.price != null ? { price: e.price, cur: e.cur || t.cur } : {}), ...(e.note ? { note: e.note } : {}) }; });
+    S.trades = [...S.trades.filter(t => !(t.adj && t.src === src)), ...adj];
+  }
+}
 function replaceSource(src, r) {
-  start(); const ts = settle(E.ledger(r.lines, src), r.balances, src); S.trades = S.trades.filter(t => t.src !== src);
+  start(); const ts = E.ledger(r.lines, src); S.bal = { ...S.bal, [src]: r.balances.map(b => ({ coin: b.coin, qty: b.qty })) }; S.trades = S.trades.filter(t => t.src !== src || t.man); // trades typed by hand survive a sync
   r.balances.forEach(b => { const k = b.coin.toUpperCase(), a = S.assets[k] ??= { name: b.name || k, cls: 'crypto' }; if (b.usd) { a.usd = b.usd; a.usdAt = Date.now(); } }); addTrades(ts); return ts;
 }
 export const wname = a => `Wallet ${a.slice(0, 6)}…${a.slice(-4)}`;
@@ -109,7 +119,7 @@ export async function addWallet(a) {
   const r = await X.live.wallet(a), ts = replaceSource(wname(a), r); if (!S.wallets.includes(a)) S.wallets = [...S.wallets, a]; save(); bump();
   return `${r.chain}: ${r.balances.filter(b => b.qty > 0).length} coins, ${ts.length} movements.${r.full ? '' : ' The history is incomplete, so the rest of the balance is counted at today’s price and its gain is not reliable.'}${r.failed?.length ? ` No answer from ${r.failed.join(', ')}.` : ''}`;
 }
-export function dropWallet(a) { change(s => { s.wallets = s.wallets.filter(x => x !== a); s.trades = s.trades.filter(t => t.src !== wname(a)); }); }
+export function dropWallet(a) { change(s => { s.wallets = s.wallets.filter(x => x !== a); s.trades = s.trades.filter(t => t.src !== wname(a)); delete s.bal[wname(a)]; }); }
 export async function sync(what) { const src = what === 'firi' ? 'Firi' : 'Binance', had = S.trades.some(t => t.src === src && !t.adj) && !D.sample, ts = replaceSource(src, await X.live[what]()); return `${src}: ${ts.length} movements.${had ? ` They replaced what was here from ${src} before.` : ''}`; }
 export async function setKey(k, v) { await X.saveKey(k, v.trim()); D.keys = X.hasKeys(); bump(); }
 export function restore(d) { if (!Array.isArray(d?.trades)) throw new Error('That is not a Havgold backup.'); start(); Object.assign(S, empty(), Object.fromEntries(Object.keys(empty()).filter(k => d[k] != null).map(k => [k, d[k]]))); save(); calc(); loadAll(); return S.trades.length; }

@@ -28,7 +28,7 @@ export function Seg({ options, value, onChange }) {
     </ScrollView>);
 }
 export const box = c => ({ minHeight: 48, borderWidth: 1, borderColor: c.line, borderRadius: 12, paddingHorizontal: 14, color: c.ink, fontSize: 16, backgroundColor: c.bg });
-export function Field({ label, style, onDone, ...p }) { const c = useTheme(); return <View style={[{ gap: 4 }, style]}><M>{label}</M><TextInput accessibilityLabel={label} placeholderTextColor={c.mute} autoCorrect={false} onEndEditing={onDone} {...p} style={box(c)} /></View>; }
+export function Field({ label, style, onDone, ...p }) { const c = useTheme(); return <View style={[{ gap: 4 }, style]}><M>{label}</M><TextInput accessibilityLabel={label} placeholderTextColor={c.mute} autoCorrect={false} onEndEditing={onDone} {...p} style={[box(c), p.multiline && { minHeight: 84, paddingTop: 12, textAlignVertical: 'top' }]} /></View>; }
 export function Pick({ label, value, options, onChange, style }) {
   const c = useTheme(), [open, setOpen] = useState(false), pad = useSafeAreaInsets(), cur = options.find(o => o[0] === value);
   return (
@@ -46,7 +46,7 @@ export function Pick({ label, value, options, onChange, style }) {
 }
 export function Grid({ children, min = 150 }) { return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>{[children].flat(3).filter(Boolean).map((x, i) => <View key={x.key ?? i} style={{ flexGrow: 1, flexBasis: min }}>{x}</View>)}</View>; }
 export function KV({ items }) { return <Grid min={135}>{items.map(([l, v, col]) => <View key={l}><M>{l}</M><T bold size={20} color={col}>{v}</T></View>)}</Grid>; }
-export function Line({ title, note, value, color, warn }) { const c = useTheme(); return <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 14, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line }}><View style={{ flex: 1 }}><T>{title}{warn ? <T bold color={c.warn}>  check</T> : null}</T>{note ? <M>{note}</M> : null}</View><T bold color={color}>{value}</T></View>; }
+export function Line({ title, note, value, color, warn }) { const c = useTheme(); return <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 14, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line }}><View style={{ flex: 1 }}><T>{title}{warn ? <T bold color={c.warn}>  check</T> : null}</T>{note ? <M>{note}</M> : null}</View><T bold color={color} selectable>{value}</T></View>; }
 export function More({ title, children }) { const c = useTheme(), [o, set] = useState(false); return <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line }}><Pressable onPress={() => set(!o)} accessibilityRole="button" accessibilityState={{ expanded: o }} style={{ paddingVertical: 14, flexDirection: 'row' }}><T bold style={{ flex: 1 }}>{title}</T><T mute size={20}>{o ? '−' : '+'}</T></Pressable>{o ? <View style={{ paddingBottom: 14, gap: 6 }}>{children}</View> : null}</View>; }
 
 export function Header() {

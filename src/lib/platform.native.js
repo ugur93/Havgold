@@ -1,6 +1,7 @@
 // iPhone and Android: files on the phone, keys in the Keychain or Keystore, live data straight from the source.
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
+import * as Print from 'expo-print';
 import * as SecureStore from 'expo-secure-store';
 import * as Sharing from 'expo-sharing';
 import { hmac } from '@noble/hashes/hmac.js';
@@ -41,6 +42,11 @@ export async function saveFile(name, text) {
   if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is not available on this device.');
   await Sharing.shareAsync(f.uri, { mimeType: name.endsWith('.csv') ? 'text/csv' : 'application/json', dialogTitle: name });
   return '';
+}
+export async function savePdf(name, html) {
+  const { uri } = await Print.printToFileAsync({ html, width: 595, height: 842, margins: { top: 40, bottom: 40, left: 36, right: 36 } }), f = new File(Paths.cache, name + '.pdf'); if (f.exists) f.delete(); await new File(uri).move(f);
+  if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is not available on this device.');
+  await Sharing.shareAsync(new File(Paths.cache, name + '.pdf').uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: name }); return '';
 }
 export async function pickFile() {
   const r = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true }); if (r.canceled) return null;

@@ -15,6 +15,13 @@ export async function saveState(d) { localStorage.setItem('havgold', JSON.string
 export async function saveFile(name, text) {
   const a = document.createElement('a'), u = URL.createObjectURL(new Blob([text])); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); return `${name} is saved.`;
 }
+// Browsers make the PDF themselves, from their print window.
+export function savePdf(name, html) {
+  return new Promise((done, fail) => {
+    const f = document.createElement('iframe'), title = document.title; f.title = name; f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; f.srcdoc = html;
+    f.onload = () => { try { document.title = name; f.contentWindow.onafterprint = () => { document.title = title; setTimeout(() => f.remove(), 500); }; f.contentWindow.print(); done('In the print window, choose Save as PDF.'); } catch (e) { document.title = title; f.remove(); fail(e); } }; document.body.append(f);
+  });
+}
 export async function pickFile() {
   const r = await DocumentPicker.getDocumentAsync({ type: '*/*', base64: false }); if (r.canceled) return null;
   return { name: r.assets[0].name, bytes: new Uint8Array(await r.assets[0].file.arrayBuffer()) };

@@ -17,6 +17,7 @@ Everything used here is part of Expo Go, so no native build is needed to try it.
 | | iPhone and Android | Web |
 | --- | --- | --- |
 | Prices and wallets | Straight from the phone | Through `src/app/api`, because browsers may not call those services |
+| Tax PDF | Made on the phone and shared | From the print window |
 | Your data | A file on the phone | This browser |
 | Firi and Binance keys | The phone's key store, never in backups | Not available, import files instead |
 
@@ -34,6 +35,7 @@ Before a public release: Yahoo Finance has no official API and its terms are for
 
 - `src/core/engine.js`: importers, holdings, tax, indicators, simulator. No screen or network code.
 - `src/core/live.js`: prices, wallets, exchanges.
+- `src/lib/report.js`: the yearly PDF for Skatteetaten.
 - `src/lib/store.js`: app state. `platform.native.js` and `platform.web.js` hold what differs.
 - `src/core/chart-page.js`: TradingView's lightweight-charts in a web view. After updating that package run `npm run chart-lib`.
 - `npm test` checks the engine and the live data code against stand-in services.

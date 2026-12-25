@@ -1,5 +1,13 @@
 import { E } from './store';
-export const KN = { transfer: 'From or to my own wallet', income: 'Staking, interest or mining', free: 'Airdrop or bonus', gift: 'Gift', spend: 'Used to pay', lost: 'Lost for good' };
+export const KN = { transfer: 'Transfer between my own places', income: 'Staking reward or interest', mining: 'Mining reward', free: 'Airdrop or bonus', gift: 'Gift', spend: 'Used to pay', lost: 'Lost for good' };
 export const WHY = { in: 'Arrived without explanation', out: 'Left without explanation', short: 'Sold more than was bought', price: 'No price for that day', gift: "Needs the giver's cost", origin: 'From your own wallet, but its purchase is missing', adj: 'Balance correction without history', share: 'Change in shares without a sale' };
-export const verb = t => t.isFee ? 'Fee' : { buy: 'Bought', sell: 'Sold', in: { income: 'Reward', free: 'Bonus', gift: 'Gift received', transfer: 'Moved in' }[t.kind] || 'Received', out: { spend: 'Paid with', gift: 'Gave away', lost: 'Lost', transfer: 'Moved out' }[t.kind] || 'Sent', div: 'Dividend', tax: 'Tax on dividend' }[t.type];
+// other: the matching half of a transfer, if there is one.
+export const verb = (t, other) => t.isFee ? 'Fee' : { buy: 'Bought', sell: 'Sold', in: { income: 'Staking reward', mining: 'Mined', free: 'Bonus', gift: 'Gift received', transfer: 'Transfer in' }[t.kind] || (other ? 'Transfer in' : 'Received'), out: { spend: 'Paid with', gift: 'Gave away', lost: 'Lost', transfer: 'Transfer out' }[t.kind] || (other ? 'Transfer out' : 'Sent'), div: 'Dividend', tax: 'Tax on dividend' }[t.type];
 export const when = (t, n = 16) => E.oslo(E.ms(t)).slice(0, t.time ? n : 10);
+export const route = (t, other) => other ? (t.type === 'out' ? `${t.src} → ${other.src}` : `${other.src} → ${t.src}`) : t.src;
+// What the person can choose for a trade: value is type:kind.
+const IN = [['buy', 'Bought'], ['in:income', 'Staking reward or interest'], ['in:mining', 'Mining reward'], ['in:transfer', 'Transfer in from my own place'], ['in:free', 'Airdrop or bonus'], ['in:gift', 'Gift received']];
+const OUT = [['sell', 'Sold'], ['out:transfer', 'Transfer out to my own place'], ['out:spend', 'Used to pay'], ['out:gift', 'Gave away'], ['out:lost', 'Lost for good']];
+export const CHOICES = (cls, side) => cls === 'stock' ? [['buy', 'Bought'], ['sell', 'Sold'], ['in:', 'Moved in'], ['out:', 'Moved out']] : side === 'in' ? IN : side === 'out' ? OUT : [...IN, ...OUT];
+export const split = v => { const [type, kind] = v.split(':'); return { type, kind: kind || undefined }; };
+export const HELP = { 'in:income': 'Counts as income on the day you got it, at that day’s price. That price is then your cost when you sell.', 'in:mining': 'Counts as income on the day you got it. Kept apart from staking in the tax files.', 'in:transfer': 'Not income and not a purchase. The cost follows the coins from where they came.', 'out:transfer': 'Not a sale. No tax, and the cost follows the coins.', 'in:free': 'Cost is set to zero, so the whole price is gain when you sell.', 'in:gift': 'Type what the giver paid for one, since you take over that cost.' };

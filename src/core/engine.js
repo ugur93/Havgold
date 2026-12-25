@@ -127,14 +127,14 @@
     const groups = new Map(), trades = [];
     for (const l of lines) { const g = l.group; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(l); }
     for (const [, ls] of groups) {
-      const date = ls[0].date, time = ls[0].time, base = { date, time, src, cls: 'crypto', g: hash(String(ls[0].group)) }, kind = ls.find(l => l.kind)?.kind;
+      const date = ls[0].date, time = ls[0].time, base = { date, time, src, cls: 'crypto', g: hash(String(ls[0].group)) }, kind = ls.find(l => l.kind)?.kind, note = ls.find(l => l.note)?.note;
       const moves = {}, fees = {};
       for (const l of ls) {
         const c = l.coin.toUpperCase().replace(/^LD(?=[A-Z]{3})/, '');
         const o = l.fee ? fees : moves; o[c] = (o[c] || 0) + l.change;
       }
       const ins = Object.entries(moves).filter(m => m[1] > 1e-12), outs = Object.entries(moves).filter(m => m[1] < -1e-12);
-      const mk = (type, c, qty, price, cur) => trades.push({ ...base, type, key: c, name: c, qty: Math.abs(qty), price, cur, fee: 0, ...(kind && (type === 'in' || type === 'out') ? { kind } : {}) });
+      const mk = (type, c, qty, price, cur) => trades.push({ ...base, type, key: c, name: c, qty: Math.abs(qty), price, cur, fee: 0, ...(note ? { note } : {}), ...(kind && (type === 'in' || type === 'out') ? { kind } : {}) });
       const money = c => FIAT.has(c) || STABLE.has(c), curOf = c => STABLE.has(c) ? 'USD' : c;
       if (ins.length && outs.length) {
         const mIn = ins.filter(m => money(m[0])), mOut = outs.filter(m => money(m[0]));
@@ -160,12 +160,12 @@
   }
   const unit = s => (clean(s).match(/[A-Z][A-Z0-9]*$/) || clean(s).match(/(?<=\d)[A-Z][A-Z0-9]*$/) || [''])[0];
 
-  const kindOf = op => /staking|interest|reward|distribution|earn|mining|inflation|renteinntekt|^inntekt/i.test(op) ? 'income' : /airdrop|bonus|referral|cashback|commission|erverv/i.test(op) ? 'free' : undefined;
+  const kindOf = op => /(^|\s)mining|^mined/i.test(op) && !/liquidity/i.test(op) ? 'mining' : /staking|interest|reward|distribution|earn|mining|inflation|renteinntekt|^inntekt/i.test(op) ? 'income' : /airdrop|bonus|referral|cashback|commission|erverv/i.test(op) ? 'free' : undefined;
   // Files with an "in" side and an "out" side on each row (Kryptosekken's own format).
   function inOut({ head, rows }) {
-    const ix = re => head.findIndex(h => re.test(h)), T = ix(/^(tidspunkt|dato|date|timestamp)$/i), Y = ix(/^type$/i), I = ix(/^inn$/i), IC = ix(/^inn.?valuta$/i), U = ix(/^ut$/i), UC = ix(/^ut.?valuta$/i), F = ix(/^gebyr$/i), FC = ix(/^gebyr.?valuta$/i), K = ix(/^marked$/i);
+    const ix = re => head.findIndex(h => re.test(h)), T = ix(/^(tidspunkt|dato|date|timestamp)$/i), Y = ix(/^type$/i), I = ix(/^inn$/i), IC = ix(/^inn.?valuta$/i), U = ix(/^ut$/i), UC = ix(/^ut.?valuta$/i), F = ix(/^gebyr$/i), FC = ix(/^gebyr.?valuta$/i), K = ix(/^marked$/i), N = ix(/^notat$/i);
     const by = {}; rows.forEach((r, i) => {
-      const ty = clean(r[Y]).toLowerCase(), l = { date: toDate(r[T]), time: clean(r[T]), group: 'r' + i, kind: /overf/.test(ty) ? 'transfer' : /gave/.test(ty) ? 'gift' : /forbruk/.test(ty) ? 'spend' : /tap/.test(ty) ? 'lost' : kindOf(ty) }, o = by[clean(K > -1 ? r[K] : '') || 'Kryptosekken'] ??= [];
+      const ty = clean(r[Y]).toLowerCase(), l = { date: toDate(r[T]), time: clean(r[T]), group: 'r' + i, note: N > -1 ? clean(r[N]) : '', kind: /overf/.test(ty) ? 'transfer' : /gave/.test(ty) ? 'gift' : /forbruk/.test(ty) ? 'spend' : /tap/.test(ty) ? 'lost' : kindOf(ty) }, o = by[clean(K > -1 ? r[K] : '') || 'Kryptosekken'] ??= [];
       if (num(r[I])) o.push({ ...l, coin: clean(r[IC]), change: num(r[I]) }); if (num(r[U])) o.push({ ...l, coin: clean(r[UC]), change: -num(r[U]) }); if (F > -1 && num(r[F]) && clean(r[FC])) o.push({ ...l, coin: clean(r[FC]), change: -num(r[F]), fee: true });
     });
     return { source: 'Kryptosekken format', trades: Object.entries(by).flatMap(([s, l]) => ledger(l, s)), skipped: {} };
@@ -278,14 +278,32 @@
   }
 
   // A coin leaving one place and arriving in another within three days is the same money, not a sale and a purchase.
-  function link(trades) {
+  function link(trades, pairs) {
     const ins = trades.filter(t => t.type === 'in' && t.cls === 'crypto' && !t.adj && (!t.kind || t.kind === 'transfer')), used = new Set(), gone = new Set(), sub = new Map();
     for (const o of trades) {
       if (o.type !== 'out' || o.isFee || o.cls !== 'crypto' || (o.kind && o.kind !== 'transfer')) continue;
       const hit = ins.find(i => !used.has(i) && i.key === o.key && i.src !== o.src && i.qty <= o.qty * 1.0001 && i.qty >= o.qty * .97 && Math.abs(Date.parse(i.date) - Date.parse(o.date)) <= 3 * DAY);
-      if (hit) { used.add(hit); gone.add(hit); sub.set(o, { ...o, qty: Math.max(0, o.qty - hit.qty), isFee: true, moved: hit.qty, moveTo: hit.src }); }
+      if (hit) { used.add(hit); gone.add(hit); sub.set(o, { ...o, qty: Math.max(0, o.qty - hit.qty), isFee: true, moved: hit.qty, moveTo: hit.src, moveId: hit.id }); }
     }
+    if (pairs) { const m = new Map(); for (const [o, x] of sub) { const i = [...gone].find(i => i.id === x.moveId); m.set(o.id, i); m.set(i.id, o); } return m; }
     return trades.filter(t => !gone.has(t)).map(t => sub.get(t) || t);
+  }
+  // Which transfer out belongs to which transfer in.
+  const pairs = trades => link(trades, true);
+
+  // Holes: places where more of a coin left than had ever arrived. Something before that moment is missing.
+  function gaps(trades) {
+    const G = new Map(), partner = pairs(trades); for (const t of trades) if (t.cls === 'crypto' && t.qty > 0) { const k = t.src + '|' + t.key; if (!G.has(k)) G.set(k, []); G.get(k).push({ t, ms: ms(t) }); }
+    const out = [];
+    for (const l of G.values()) {
+      l.sort((a, b) => a.ms - b.ms || rank(a.t) - rank(b.t)); let bal = 0, need = 0, first = null, seen = 0; const ids = [];
+      for (const { t } of l) { seen += t.qty; if (rank(t) === 0) bal += t.qty; else bal -= t.qty; if (bal < -(1e-9 + seen * 1e-9)) { need -= bal; bal = 0; first ||= t; ids.push(t.id); } }
+      if (!first) continue; const at = ms(first), { key, src, name } = first;
+      // Coins that left another place shortly before, with no arrival anywhere, are the likeliest explanation.
+      const from = trades.filter(t => t.type === 'out' && !t.isFee && !t.adj && t.key === key && t.src !== src && (!t.kind || t.kind === 'transfer') && !partner.has(t.id) && ms(t) <= at && t.qty >= need * .97).sort((a, b) => Math.abs(a.qty - need) - Math.abs(b.qty - need))[0];
+      out.push({ key, src, name, need, day: taxDay(first), first, ids, from: from || null });
+    }
+    return out.sort((a, b) => a.day < b.day ? -1 : 1);
   }
 
   /* ---------- holdings: average cost, everything in the base currency ---------- */
@@ -358,11 +376,11 @@
       const stock = t.cls === 'stock', o = stock ? 'fifo' : order, f = fx(m, t.cur || 'NOK', 'NOK', t.day), fee = (t.fee || 0) * f + (attach.get(t.id) || 0), inYear = t.day.startsWith(year + '-');
       if (t.type === 'div' || t.type === 'tax') { if (inYear) t.type === 'div' ? R.div += t.amount * f : R.divTax -= t.amount * f; continue; }
       const u = unit(t);
-      const sell = (proceeds, note, bad) => { const x = take(t.key, t.qty, o); if (x.short && inYear) flag(t, 'short'); if (inYear) (stock ? R.shares : R.disposals).push({ day: t.day, at: oslo(t.ms), key: t.key, name: t.name, src: t.src, qty: t.qty, proceeds, cost: x.cost, gain: proceeds - x.cost, note, bought: [...new Set(x.from)], open: !!(bad || x.short || x.bad) }); };
+      const sell = (proceeds, note, bad) => { const x = take(t.key, t.qty, o); if (x.short && inYear) flag(t, 'short'); if (inYear) (stock ? R.shares : R.disposals).push({ day: t.day, at: oslo(t.ms), key: t.key, name: t.name, src: t.src, qty: t.qty, proceeds, cost: x.cost, gain: proceeds - x.cost, note, memo: t.note, bought: [...new Set(x.from)], open: !!(bad || x.short || x.bad) }); };
       if (t.type === 'buy') { if (u == null) flag(t, 'price'); add(t, t.qty, t.qty * (u || 0) + fee, u == null); }
       else if (t.type === 'sell') { if (u == null && inYear) flag(t, 'price'); sell(t.qty * (u || 0) - fee, 'Sale or swap', u == null); }
       else if (t.type === 'in') {
-        if (t.kind === 'income') { if (u == null) flag(t, 'price'); else if (inYear) R.income.push({ day: t.day, key: t.key, name: t.name, src: t.src, qty: t.qty, value: u * t.qty }); add(t, t.qty, (u || 0) * t.qty, u == null); }
+        if (t.kind === 'income' || t.kind === 'mining') { if (u == null) flag(t, 'price'); else if (inYear) R.income.push({ kind: t.kind, note: t.note, day: t.day, key: t.key, name: t.name, src: t.src, qty: t.qty, value: u * t.qty }); add(t, t.qty, (u || 0) * t.qty, u == null); }
         else if (t.kind === 'free') add(t, t.qty, 0);
         else if (t.kind === 'gift') { if (t.price == null) flag(t, 'gift'); add(t, t.qty, (t.price != null ? u : 0) * t.qty, t.price == null); }
         else { const back = Math.min(t.qty, away[t.key] || 0), rest = t.qty - back; away[t.key] = (away[t.key] || 0) - back; const small = rest <= t.qty * 1e-6; if (!small) add(t, rest, 0, true); if (t.adj) flag(t, 'adj'); else if (!t.kind || !small) flag(t, stock ? 'share' : t.kind ? 'origin' : 'in'); }
@@ -376,8 +394,9 @@
     // Coins sent away without being sold are still owned, so they stay in these lots.
     R.holdings = Object.entries(lots).map(([k, L]) => { const t = names[k], c = STABLE.has(k) ? 1 : at(m.candles[k], next), p = c == null ? null : c * fx(m, STABLE.has(k) ? 'USD' : m.cur[k] || 'USD', 'NOK', next), qty = sum(L, l => l.qty); return { key: k, name: t.name, cls: t.cls, qty, price: p, value: p == null ? null : p * qty, cost: sum(L, l => l.qty * l.unit) }; }).filter(h => h.qty > 1e-9).sort((a, b) => (b.value || 0) - (a.value || 0));
     const tot = l => ({ gain: sum(l, d => Math.max(d.gain, 0)), loss: sum(l, d => Math.min(d.gain, 0)), net: sum(l, d => d.gain) });
-    const cr = R.holdings.filter(h => h.cls !== 'stock');
-    return { ...R, year, order, review: [...R.review.values()], crypto: tot(R.disposals), stock: tot(R.shares), incomeSum: sum(R.income, i => i.value), wealth: sum(cr, h => h.value || 0), noPrice: cr.filter(h => h.value == null).map(h => h.key) };
+    const cr = R.holdings.filter(h => h.cls !== 'stock'), by = {}, row = (k, name) => by[k] ??= { key: k, name, qty: 0, price: null, value: 0, gain: 0, loss: 0, income: 0, mining: 0 };
+    cr.forEach(h => Object.assign(row(h.key, h.name), { qty: h.qty, price: h.price, value: h.value })); R.disposals.forEach(d => { row(d.key, d.name)[d.gain < 0 ? 'loss' : 'gain'] += Math.abs(d.gain); }); R.income.forEach(i => { row(i.key, i.name)[i.kind === 'mining' ? 'mining' : 'income'] += i.value; });
+    return { ...R, year, order, coins: Object.values(by).sort((a, b) => (b.value || 0) - (a.value || 0) || (a.key < b.key ? -1 : 1)), review: [...R.review.values()], crypto: tot(R.disposals), stock: tot(R.shares), incomeSum: sum(R.income, i => i.value), miningSum: sum(R.income.filter(i => i.kind === 'mining'), i => i.value), wealth: sum(cr, h => h.value || 0), noPrice: cr.filter(h => h.value == null).map(h => h.key) };
   }
 
   /* ---------- files out ---------- */
@@ -388,14 +407,14 @@
     const rows = [], left = []; const mkt = s => s.normalize('NFKD').replace(/[^A-Za-z0-9-]/g, '').slice(0, 16) || 'Annet';
     for (const l of G.values()) {
       const when = oslo(Math.min(...l.map(ms))); if (year && !when.startsWith(year + '-')) continue;
-      const main = l.filter(t => !t.isFee), ins = main.filter(t => t.type === 'buy' || t.type === 'in'), outs = main.filter(t => t.type === 'sell' || t.type === 'out'), fees = l.filter(t => t.isFee), fiat = main.find(t => t.fee > 0), src = mkt(l[0].src);
-      const F = fees.length ? [plain(fees[0].qty), fees[0].key] : fiat ? [plain(fiat.fee), fiat.cur] : ['', ''], push = (ty, i, ic, u, uc, f = ['', ''], n = '') => rows.push([when, ty, i, ic, u, uc, ...f, src, n]);
+      const main = l.filter(t => !t.isFee), ins = main.filter(t => t.type === 'buy' || t.type === 'in'), outs = main.filter(t => t.type === 'sell' || t.type === 'out'), fees = l.filter(t => t.isFee), fiat = main.find(t => t.fee > 0), src = mkt(l[0].src), memo = [...new Set(l.map(t => t.note).filter(Boolean))].join(' - ').replace(/[^A-Za-z0-9ÆØÅæøåÄÖäöÜüéÇçĞğİıŞş .:-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+      const F = fees.length ? [plain(fees[0].qty), fees[0].key] : fiat ? [plain(fiat.fee), fiat.cur] : ['', ''], push = (ty, i, ic, u, uc, f = ['', ''], n = '') => rows.push([when, ty, i, ic, u, uc, ...f, src, [n, memo].filter(Boolean).join(' - ')]);
       if (ins.length > 1 || outs.length > 1 || fees.length > 1 || (fees.length && fiat)) { left.push(...l); continue; }
       const i = ins[0], o = outs[0];
       if (i && o) push('Handel', plain(i.qty), i.key, plain(o.qty), o.key, F);
       else if (i?.type === 'buy') i.price == null ? left.push(i) : push('Handel', plain(i.qty), i.key, plain(i.qty * i.price), i.cur, F);
       else if (o?.type === 'sell') o.price == null ? left.push(o) : push('Handel', plain(o.qty * o.price), o.cur, plain(o.qty), o.key, F);
-      else if (i) push({ income: 'Inntekt', free: 'Erverv', gift: 'Gave-Inn' }[i.kind] || 'Overføring-Inn', plain(i.qty), i.key, '', '', F);
+      else if (i) push({ income: 'Inntekt', mining: 'Mining', free: 'Erverv', gift: 'Gave-Inn' }[i.kind] || 'Overføring-Inn', plain(i.qty), i.key, '', '', F);
       else if (o) push({ spend: 'Forbruk', lost: 'Tap', gift: 'Gave-Ut' }[o.kind] || 'Overføring-Ut', '', '', plain(o.qty), o.key, F);
       else if (fees[0]) push('Forbruk', '', '', plain(fees[0].qty), fees[0].key, undefined, 'Nettverksgebyr');
     }
@@ -514,6 +533,6 @@
     const ks = Object.keys(M[0] || {}).filter(k => M.every(o => o[k])).sort(); return ks.slice(1).map((k, i) => M.map(o => o[k] / o[ks[i]] - 1));
   }
 
-  const Engine = { STABLE, FIAT, iso, addDays, decode, parseCSV, num, toDate, detect, guess, mapped, ledger, nordnet, link, ms, oslo, taxDay, priced, tax, kryptosekken, sheet, stamp, hash, at, fx, build, history, sma, ema, rsi, macd, boll, resample, scores, verdict, backtest, risk, past, future, monthly, rng, yearBars };
+  const Engine = { STABLE, FIAT, iso, addDays, decode, parseCSV, num, toDate, detect, guess, mapped, ledger, nordnet, link, pairs, gaps, ms, oslo, taxDay, priced, tax, kryptosekken, sheet, stamp, hash, at, fx, build, history, sma, ema, rsi, macd, boll, resample, scores, verdict, backtest, risk, past, future, monthly, rng, yearBars };
   if (typeof module !== 'undefined') module.exports = Engine; else root.Engine = Engine;
 })(this);
