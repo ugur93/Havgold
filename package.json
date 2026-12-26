@@ -35,7 +35,8 @@
     "test": "node --test test/engine.test.js test/live.test.js test/server.test.js",
     "chart-lib": "node scripts/chart-lib.js",
     "build:web": "HAVGOLD_WEB=files expo export --platform web --output-dir dist",
-    "server": "node server/index.js"
+    "server": "node server/index.js",
+    "build:pages": "HAVGOLD_WEB=pages EXPO_PUBLIC_ALONE=1 expo export --platform web --output-dir dist --clear && cp dist/index.html dist/404.html && touch dist/.nojekyll"
   },
   "private": true
 }

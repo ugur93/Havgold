@@ -147,6 +147,10 @@ In Container Manager, Image, import `havgold.tar`. Then delete the line `build: 
 
 Without Docker: Node 22.13 or newer, `npm ci && npm run build:web && npm run server`.
 
+### On GitHub Pages
+
+`npm run build:pages` makes a version for `https://ugur93.github.io/Havgold/`, and the `gh-pages` branch holds the built files. There is no server and no sign-in: data stays in the visitor's browser. File import, tax, charts and crypto prices are meant to work there. Share prices, share search and exchange keys do not, and some wallets may not. Anyone with the address can open the empty app, but nobody can see what you put in it.
+
 ### What the administrator can do
 
 Invite, turn off and delete accounts, and make new-password links. The panel never shows a portfolio or a key. Whoever controls the machine holds the encryption key, though, so users have to trust that person.

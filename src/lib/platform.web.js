@@ -1,5 +1,9 @@
 // Web without a Havgold server (npx expo start --web): data in this browser. Prices and wallets go through the API routes, because browsers may not call those services.
 import * as DocumentPicker from 'expo-document-picker';
+import createLive from '../core/live';
+
+// On GitHub Pages there is no server. The browser asks the services that allow it. Yahoo, which has the share prices, does not.
+const ALONE = process.env.EXPO_PUBLIC_ALONE === '1';
 
 export const NATIVE = false;
 export const KEYS = [];
@@ -8,9 +12,10 @@ async function api(path, body) {
   const j = await r.json().catch(() => ({ error: 'The server did not answer.' })); if (!r.ok) throw new Error(j.error || 'The server did not answer.'); return j;
 }
 const q = encodeURIComponent, no = async () => { throw new Error('Exchange sync works in the phone app and on your own server.'); };
-export const live = { candles: (kind, sym, years) => api(`candles?kind=${kind}&sym=${q(sym)}&years=${years}`), search: s => api('search?q=' + q(s)), wallet: address => api('wallet', { address }), firi: no, binance: no, bare: no, kraken: no };
+const direct = createLive(), shares = 'Share prices need the phone app or your own server. You can type the price yourself.';
+export const live = ALONE ? { wallet: direct.wallet, candles: (kind, sym, years) => direct.candles(kind, sym, years).catch(e => { throw kind === 'stock' ? new Error(shares) : e; }), search: async () => { throw new Error('Search needs the phone app or your own server.'); }, firi: no, binance: no, bare: no, kraken: no } : { candles: (kind, sym, years) => api(`candles?kind=${kind}&sym=${q(sym)}&years=${years}`), search: s => api('search?q=' + q(s)), wallet: address => api('wallet', { address }), firi: no, binance: no, bare: no, kraken: no };
 export const loadKeys = async () => hasKeys(), saveKey = async () => {}, hasKeys = () => ({});
-export const loadServer = async () => ({ base: '' }), saveServer = async () => {};
+export const loadServer = async () => ALONE ? null : { base: '' }, saveServer = async () => {};
 export async function loadState() { return JSON.parse(localStorage.getItem('havgold')); }
 export async function saveState(d) { localStorage.setItem('havgold', JSON.stringify(d)); }
 export async function saveFile(name, text) {
